@@ -1,12 +1,12 @@
-import pandas as pd
-import numpy as np
-import matplotlib as mpl
+"""Python-only functions for browsing sds.json (no SageMath required)."""
+
 import json
 import math
+from pathlib import Path
 
-f = open('sds.json','r')
-signed_diffsets = json.load(f)
-f.close()
+DATA_FILE = Path(__file__).resolve().parent / 'sds.json'
+with DATA_FILE.open('r', encoding='utf-8') as f:
+    signed_diffsets = json.load(f)
 
 print(f'read {len(signed_diffsets.keys())} data items\n')
 
@@ -56,6 +56,7 @@ def get_s(D):
     k = get_k(D)
     lam = get_lam(D)
     s = math.sqrt(lam*(v-1)+k)
+    return s
 
 def get_G(D):
     S = D.split('[')[1].split(']')[0].split(',')
@@ -109,63 +110,6 @@ def get_sds(v,k,lam,G,i):
         G = D['G_rep']
 
     return [v,k,lam,G,D['sets'][i][0],D['sets'][i][1]]
-
-# convert an int or vector to an Additive Abelian Group element
-def toGroup(G,g):
-    # for a cyclic group elements are integers
-    if G.is_cyclic():
-        return G(vector([g]))
-
-    # for noncyclic they're lists
-    return G(g)
-
-# convert an SDS to its representation as an element of the group ring of G
-def sds_as_gp_ring_elt(D):
-
-    G = AdditiveAbelianGroup(D[3])
-    R = GroupAlgebra(G,ZZ)
-
-    A = R.zero()
-    P = D[4]
-    N = D[5]
-
-    A = 0
-    for g in P:
-        A = A +  R(toGroup(G,g))
-
-    for g in N:
-        A = A -  R(toGroup(G,g))
-
-    return A
-
-
-# get the ith (v,k,lambda) signed difference set in G, as a group ring element
-def get_sds_in_groupring(v,k,lam,G,i):
-    sdsname = f'SDS({v},{k},{lam},{G})'.replace(' ','')
-    if sdsname not in signed_diffsets:
-        print(f'{sdsname} not in database')
-        return
-
-    D = signed_diffsets[sdsname]
-    if ('sets' not in D) or (len(D['sets']) <= i):
-        print('no such set')
-        return
-    if 'G_rep' in D:
-        R = GroupAlgebra(AdditiveAbelianGroup(D['G_rep']),ZZ)
-    else:
-        R = GroupAlgebra(AdditiveAbelianGroup(G),ZZ)
-
-    A = R.zero()
-    P = D['sets'][i][0]
-    N = D['sets'][i][1]
-
-    for d in P:
-        A = A + toGroupRing(R,d)
-        print(A)
-    for d in N:
-        A = A - toGroupRing(R,d)
-
-    return A
 
 # get number of SDS(v,k,lam) sets, if any
 # NOTE: this is different than num_sets() above in that its argument is the dictionary entry, not the SDS "name"
@@ -225,51 +169,6 @@ def get_sds_allgroups(v,k,lam):
             get_sds_data(v,k,lam,G)
             print('')
 
-# multiply group elts in group ring element by t
-def gp_ring_elt_map(A,t):
-    R = A.parent()
-    G = R.group()
-    
-    B = R.zero()
-    for a in A:
-        B = B + a[1]*R(t*a[0])
-        
-    return B
-    
-
-
-# test by getting the group ring version
-def is_sds(D):
-
-    v = D[0]
-    k = D[1]
-    lam = D[2]
-    G = AdditiveAbelianGroup(D[3])
-    R = GroupAlgebra(G,ZZ)
-
-    A = sds_as_gp_ring_elt(D)
-
-    B = R.zero()
-    for a in A:
-        B = B + a[1]*R(-a[0])
-        
-    C = A*B
-
-    for g in G:
-
-        if abs(A.coefficient(g))>1:
-            return False
-
-        if g==G.zero():
-            if C.coefficient(g) != k:
-                return False
-        else:
-            if C.coefficient(g) != lam:
-                return False
-            
-    return True
-
-
 # code to create tables for showing a list of signed difference sets
 def init_tab():
     T = {}
@@ -299,8 +198,14 @@ def add_tab_entry(T,D):
     T['comment'] += [signed_diffsets[D]['comment']]
 
 def show_tab(T):
+    try:
+        import pandas as pd
+    except ImportError:
+        # Return the table as ordinary Python dictionaries
+        return [
+            dict(zip(T.keys(), values))
+            for values in zip(*T.values())
+        ]
+
     df = pd.DataFrame(T)
-    df = df.style.hide(axis='index')
-    return df
-
-
+    return df.style.hide(axis='index')
